@@ -1,0 +1,140 @@
+# Εισαγωγή Βιβλιοθηκών
+from google.colab import drive
+import pandas as pd
+import matplotlib.pyplot as plt
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
+drive.mount('/content/drive')
+file_path = "/content/drive/MyDrive/Shopping Mall Analysis Data.xlsx"
+df = pd.read_excel(file_path)
+df.head()
+
+# Feature Selection
+X_raw = df[['Age', 'Total Spend', 'Category']]
+
+# Preprocessing
+preprocessor = ColumnTransformer(
+    transformers=[
+        ('num', StandardScaler(), ['Age', 'Total Spend']),
+        ('cat', OneHotEncoder(handle_unknown='ignore'), ['Category'])
+    ]
+)
+
+X = preprocessor.fit_transform(X_raw)
+
+print("Preprocessing done")
+print("Shape after encoding:", X.shape)
+
+# Elbow Method
+inertia = []
+k_values = range(2, 11)
+
+for k in k_values:
+    kmeans = KMeans(
+        n_clusters=k,
+        init='k-means++',
+        n_init=10,
+        random_state=42
+    )
+    kmeans.fit(X)
+    inertia.append(kmeans.inertia_)
+
+plt.figure()
+plt.plot(k_values, inertia, marker='o')
+plt.xlabel('Number of clusters (k)')
+plt.ylabel('Inertia')
+plt.title('Elbow Method')
+plt.show()
+
+# Final KMeans
+optimal_k = 4
+
+kmeans = KMeans(
+    n_clusters=optimal_k,
+    init='k-means++',
+    n_init=10,
+    random_state=42
+)
+# Δημιουργία cluster
+df['Cluster'] = kmeans.fit_predict(X)
+
+# Numeric summary
+cluster_summary = (
+    df
+    .groupby('Cluster')
+    .agg(
+        avg_age=('Age', 'mean'),
+        avg_spend=('Total Spend', 'mean'),
+        count=('Cluster', 'size')
+    )
+)
+
+cluster_summary['avg_age'] = cluster_summary['avg_age'].round(1)
+cluster_summary['avg_spend'] = cluster_summary['avg_spend'].round(2)
+
+print(cluster_summary)
+
+# Dominant category per cluster
+dominant_category = (
+    df
+    .groupby('Cluster')['Category']
+    .agg(lambda x: x.value_counts().idxmax())
+    .rename('dominant_category')
+)
+
+cluster_summary = cluster_summary.join(dominant_category)
+print(cluster_summary)
+
+cluster_titles = {
+    0: "Premium Shoppers (High Spend - Shoes)",
+    1: "Young Fashionistas (Mid Spend - Clothing)",
+    2: "Leisure & Food (Low Spend - Younger)",
+    3: "Mass Market Seniors (Stable Spend - Clothing)"
+}
+
+df['Cluster_Label'] = df['Cluster'].map(cluster_titles)
+
+# Final KMeans
+optimal_k = 4
+
+kmeans = KMeans(
+    n_clusters=optimal_k,
+    init='k-means++',
+    n_init=10,
+    random_state=42
+)
+
+df['Cluster'] = kmeans.fit_predict(X)
+
+# PCA for visualization
+pca = PCA(n_components=2, random_state=42)
+
+X_dense = X.toarray() if hasattr(X, "toarray") else X
+X_pca = pca.fit_transform(X_dense)
+
+plt.figure(figsize=(8, 6))
+
+for label in df['Cluster_Label'].unique():
+    mask = df['Cluster_Label'] == label
+    plt.scatter(
+        X_pca[mask, 0],
+        X_pca[mask, 1],
+        alpha=0.7,
+        label=label
+    )
+
+plt.xlabel('PCA 1')
+plt.ylabel('PCA 2')
+plt.title('KMeans Clusters')
+plt.legend(title='Cluster')
+plt.show()
+
+# Προσθήκη cluster_id
+df['cluster_id'] = kmeans.fit_predict(X)
+
+# Αποθήκευση σε νέο αρχείο .xlsx
+df.to_excel('/content/drive/MyDrive/Shopping Mall Analysis Data_new.xlsx', index=False)
